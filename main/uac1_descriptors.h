@@ -1,0 +1,112 @@
+#pragma once
+
+#include "tusb.h"
+
+/*--------------------------------------------------------------------
+ * Pure USB Audio Class 1.0 Full-Duplex Stereo Descriptor Layout
+ *
+ * Interface 0: AudioControl (bcdADC = 0x0100)
+ *   - 0x01: Speaker Input Terminal  (USB Streaming, 2ch L+R)
+ *   - 0x02: Speaker Feature Unit    (Master + Ch1 + Ch2 Mute & Volume)
+ *   - 0x03: Speaker Output Terminal (Headphones, src = 0x02)
+ *   - 0x11: Mic Input Terminal      (Generic Mic/Line, 2ch L+R)
+ *   - 0x13: Mic Output Terminal     (USB Streaming, src = 0x11)
+ * Interface 1: Speaker AudioStreaming (Alt 0 idle, Alt 1 Adaptive ISO OUT 0x01)
+ * Interface 2: Microphone AudioStreaming (Alt 0 idle, Alt 1 Async ISO IN 0x81)
+ *--------------------------------------------------------------------*/
+
+enum {
+    UAC1_ITF_NUM_AC = 0,
+    UAC1_ITF_NUM_AS_SPK,
+    UAC1_ITF_NUM_AS_MIC,
+    UAC1_ITF_NUM_TOTAL
+};
+
+#define UAC1_EP_SPK_OUT 0x01
+#define UAC1_EP_MIC_IN  0x81
+
+#define UAC1_ENTITY_SPK_INPUT_TERMINAL  0x01
+#define UAC1_ENTITY_SPK_FEATURE_UNIT    0x02
+#define UAC1_ENTITY_SPK_OUTPUT_TERMINAL 0x03
+#define UAC1_ENTITY_MIC_INPUT_TERMINAL  0x11
+#define UAC1_ENTITY_MIC_OUTPUT_TERMINAL 0x13
+
+enum {
+    UAC1_STRID_LANGID = 0,
+    UAC1_STRID_MANUFACTURER,
+    UAC1_STRID_PRODUCT,
+    UAC1_STRID_SERIAL,
+    UAC1_STRID_AC_INTERFACE,
+    UAC1_STRID_SPK_INTERFACE,
+    UAC1_STRID_MIC_INTERFACE,
+};
+
+#define UAC1_CHANNEL_CFG_STEREO (AUDIO10_CHANNEL_CONFIG_LEFT_FRONT | AUDIO10_CHANNEL_CONFIG_RIGHT_FRONT)
+#define UAC1_FU_CTRL_BITMAP     (AUDIO10_FU_CONTROL_BM_MUTE | AUDIO10_FU_CONTROL_BM_VOLUME)
+
+#define UAC1_CS_AC_UNITS_LEN ( \
+    TUD_AUDIO10_DESC_INPUT_TERM_LEN + \
+    TUD_AUDIO10_DESC_FEATURE_UNIT_LEN(2) + \
+    TUD_AUDIO10_DESC_OUTPUT_TERM_LEN + \
+    TUD_AUDIO10_DESC_INPUT_TERM_LEN + \
+    TUD_AUDIO10_DESC_OUTPUT_TERM_LEN)
+
+#define UAC1_AUDIO_FUNC_DESC_LEN ( \
+    TUD_AUDIO10_DESC_STD_AC_LEN + \
+    TUD_AUDIO10_DESC_CS_AC_LEN(2) + \
+    UAC1_CS_AC_UNITS_LEN + \
+    /* Speaker AS Alt 0 + Alt 1 */ \
+    TUD_AUDIO10_DESC_STD_AS_LEN + \
+    TUD_AUDIO10_DESC_STD_AS_LEN + \
+    TUD_AUDIO10_DESC_CS_AS_INT_LEN + \
+    TUD_AUDIO10_DESC_TYPE_I_FORMAT_LEN(1) + \
+    TUD_AUDIO10_DESC_STD_AS_ISO_EP_LEN + \
+    TUD_AUDIO10_DESC_CS_AS_ISO_EP_LEN + \
+    /* Microphone AS Alt 0 + Alt 1 */ \
+    TUD_AUDIO10_DESC_STD_AS_LEN + \
+    TUD_AUDIO10_DESC_STD_AS_LEN + \
+    TUD_AUDIO10_DESC_CS_AS_INT_LEN + \
+    TUD_AUDIO10_DESC_TYPE_I_FORMAT_LEN(1) + \
+    TUD_AUDIO10_DESC_STD_AS_ISO_EP_LEN + \
+    TUD_AUDIO10_DESC_CS_AS_ISO_EP_LEN)
+
+#define UAC1_CONFIG_TOTAL_LEN (TUD_CONFIG_DESC_LEN + UAC1_AUDIO_FUNC_DESC_LEN)
+
+#define UAC1_PURE_STEREO_CONFIG_DESCRIPTOR(_sample_rate, _subframe_bytes, _bit_res, _ep_max_sz) \
+    TUD_CONFIG_DESCRIPTOR(1, UAC1_ITF_NUM_TOTAL, 0, UAC1_CONFIG_TOTAL_LEN, 0x00, 100), \
+    /* Interface 0: Standard AC */ \
+    TUD_AUDIO10_DESC_STD_AC(UAC1_ITF_NUM_AC, 0x00, UAC1_STRID_AC_INTERFACE), \
+    /* Class-Specific AC Header (bcdADC = 0x0100, collection = AS_SPK, AS_MIC) */ \
+    TUD_AUDIO10_DESC_CS_AC(0x0100, UAC1_CS_AC_UNITS_LEN, UAC1_ITF_NUM_AS_SPK, UAC1_ITF_NUM_AS_MIC), \
+    /* Speaker Terminals & Feature Unit */ \
+    TUD_AUDIO10_DESC_INPUT_TERM(UAC1_ENTITY_SPK_INPUT_TERMINAL, AUDIO_TERM_TYPE_USB_STREAMING, \
+                                UAC1_ENTITY_MIC_OUTPUT_TERMINAL, 2, UAC1_CHANNEL_CFG_STEREO, 0x00, 0x00), \
+    TUD_AUDIO10_DESC_FEATURE_UNIT(UAC1_ENTITY_SPK_FEATURE_UNIT, UAC1_ENTITY_SPK_INPUT_TERMINAL, 0x00, \
+                                  UAC1_FU_CTRL_BITMAP, UAC1_FU_CTRL_BITMAP, UAC1_FU_CTRL_BITMAP), \
+    TUD_AUDIO10_DESC_OUTPUT_TERM(UAC1_ENTITY_SPK_OUTPUT_TERMINAL, AUDIO_TERM_TYPE_OUT_HEADPHONES, \
+                                 0x00, UAC1_ENTITY_SPK_FEATURE_UNIT, 0x00), \
+    /* Microphone Terminals */ \
+    TUD_AUDIO10_DESC_INPUT_TERM(UAC1_ENTITY_MIC_INPUT_TERMINAL, AUDIO_TERM_TYPE_IN_GENERIC_MIC, \
+                                0x00, 2, UAC1_CHANNEL_CFG_STEREO, 0x00, 0x00), \
+    TUD_AUDIO10_DESC_OUTPUT_TERM(UAC1_ENTITY_MIC_OUTPUT_TERMINAL, AUDIO_TERM_TYPE_USB_STREAMING, \
+                                 UAC1_ENTITY_SPK_INPUT_TERMINAL, UAC1_ENTITY_MIC_INPUT_TERMINAL, 0x00), \
+    /* Interface 1: Speaker AS Alt 0 (idle) & Alt 1 (active) */ \
+    TUD_AUDIO10_DESC_STD_AS_INT(UAC1_ITF_NUM_AS_SPK, 0x00, 0x00, UAC1_STRID_SPK_INTERFACE), \
+    TUD_AUDIO10_DESC_STD_AS_INT(UAC1_ITF_NUM_AS_SPK, 0x01, 0x01, UAC1_STRID_SPK_INTERFACE), \
+    TUD_AUDIO10_DESC_CS_AS_INT(UAC1_ENTITY_SPK_INPUT_TERMINAL, 0x01, AUDIO10_DATA_FORMAT_TYPE_I_PCM), \
+    TUD_AUDIO10_DESC_TYPE_I_FORMAT(2, _subframe_bytes, _bit_res, _sample_rate), \
+    TUD_AUDIO10_DESC_STD_AS_ISO_EP(UAC1_EP_SPK_OUT, \
+                                   (uint8_t)(TUSB_XFER_ISOCHRONOUS | TUSB_ISO_EP_ATT_ADAPTIVE), \
+                                   _ep_max_sz, 0x01, 0x00), \
+    TUD_AUDIO10_DESC_CS_AS_ISO_EP(AUDIO10_CS_AS_ISO_DATA_EP_ATT_SAMPLING_FRQ, \
+                                  AUDIO10_CS_AS_ISO_DATA_EP_LOCK_DELAY_UNIT_MILLISEC, 0x0001), \
+    /* Interface 2: Microphone AS Alt 0 (idle) & Alt 1 (active) */ \
+    TUD_AUDIO10_DESC_STD_AS_INT(UAC1_ITF_NUM_AS_MIC, 0x00, 0x00, UAC1_STRID_MIC_INTERFACE), \
+    TUD_AUDIO10_DESC_STD_AS_INT(UAC1_ITF_NUM_AS_MIC, 0x01, 0x01, UAC1_STRID_MIC_INTERFACE), \
+    TUD_AUDIO10_DESC_CS_AS_INT(UAC1_ENTITY_MIC_OUTPUT_TERMINAL, 0x01, AUDIO10_DATA_FORMAT_TYPE_I_PCM), \
+    TUD_AUDIO10_DESC_TYPE_I_FORMAT(2, _subframe_bytes, _bit_res, _sample_rate), \
+    TUD_AUDIO10_DESC_STD_AS_ISO_EP(UAC1_EP_MIC_IN, \
+                                   (uint8_t)(TUSB_XFER_ISOCHRONOUS | TUSB_ISO_EP_ATT_ASYNCHRONOUS), \
+                                   _ep_max_sz, 0x01, 0x00), \
+    TUD_AUDIO10_DESC_CS_AS_ISO_EP(AUDIO10_CS_AS_ISO_DATA_EP_ATT_SAMPLING_FRQ, \
+                                  AUDIO10_CS_AS_ISO_DATA_EP_LOCK_DELAY_UNIT_MILLISEC, 0x0001)
