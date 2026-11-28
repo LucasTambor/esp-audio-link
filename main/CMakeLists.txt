@@ -12,7 +12,6 @@ idf_component_register(
         audio_module
         es8388_audio
         espressif__m5stack_core_s3_noglib
-        espressif__esp_codec_dev
         espressif__tinyusb
         espressif__esp_lvgl_adapter
         lvgl__lvgl

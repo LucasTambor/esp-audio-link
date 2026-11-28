@@ -6,7 +6,7 @@
 extern "C" {
 #endif
 
-/* Build the 320x240 UAC 1.0 Audio Link touchscreen UI inside esp_lv_adapter_lock(). */
+/* Build the two-screen 320x240 Audio Link touchscreen UI (USB Protocol + I/O Jack Config). */
 void ui_init(lv_display_t *disp);
 
 #ifdef __cplusplus

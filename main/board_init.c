@@ -7,7 +7,6 @@
 #include "bsp/touch.h"
 #include "driver/gpio.h"
 #include "es8388_audio.h"
-#include "es8388_codec.h"
 #include "esp_lcd_panel_ops.h"
 #include "esp_log.h"
 #include "esp_lv_adapter.h"
@@ -17,7 +16,7 @@
 
 static const char *TAG = "board_init";
 
-/* 7 * 25 ns = 175 ns hardware I2C glitch filter rejects 12.288/18.432 MHz MCLK crosstalk. */
+/* 7 * 25 ns = 175 ns hardware I2C glitch filter rejects 12.288 MHz MCLK crosstalk. */
 #define BOARD_I2C_GLITCH_FILTER_CNT 7
 #define BOARD_AUDIO_I2C_HZ          50000U
 
@@ -42,6 +41,20 @@ static void apply_i2c_pullups_and_glitch_filter(void)
     i2c_dev_t *hw = I2C_LL_GET_HW(BSP_I2C_NUM);
     i2c_ll_master_set_filter(hw, BOARD_I2C_GLITCH_FILTER_CNT);
     i2c_ll_update(hw);
+}
+
+static void apply_stm32_jack_mux(const app_audio_state_t *cfg)
+{
+    if (!app_config_is_module_ready() || cfg == NULL) {
+        return;
+    }
+    const bool omtp = (cfg->hp_jack == APP_HP_JACK_TRS_OMTP);
+    const bool mic_bias = (cfg->in_source == APP_IN_SRC_TRS_MIC);
+    const bool hs_mic = (cfg->in_source == APP_IN_SRC_TRRS_MIC);
+
+    (void)audio_module_set_headset_mic(hs_mic);
+    (void)audio_module_set_mic_bias(mic_bias);
+    (void)audio_module_set_hp_omtp(omtp);
 }
 
 esp_err_t board_init_i2c_and_rails(void)
@@ -76,8 +89,11 @@ esp_err_t board_init_i2c_and_rails(void)
     return ESP_OK;
 }
 
-esp_err_t board_init_audio(uint32_t sample_rate_hz, uint8_t bit_depth, int volume_pct, bool analog_bypass)
+esp_err_t board_init_audio(const app_audio_state_t *cfg, uint8_t hw_bits)
 {
+    if (cfg == NULL) {
+        return ESP_ERR_INVALID_ARG;
+    }
     i2c_master_bus_handle_t bus = bsp_i2c_get_handle();
     if (bus == NULL) {
         return ESP_ERR_INVALID_STATE;
@@ -85,42 +101,69 @@ esp_err_t board_init_audio(uint32_t sample_rate_hz, uint8_t bit_depth, int volum
 
     esp_err_t mod_err = audio_module_init(bus);
     if (mod_err == ESP_OK) {
-        (void)audio_module_set_headset_mic(false);
-        (void)audio_module_set_mic_bias(false);
-        (void)audio_module_set_hp_omtp(true);
-        ESP_LOGI(TAG, "M144 STM32G030 (0x33) configured: TRS input clean, HP OMTP");
+        app_config_set_module_ready(true);
+        apply_stm32_jack_mux(cfg);
+        board_poll_hp_inserted();
+        ESP_LOGI(TAG, "M144 STM32G030 (0x33) ready: HP=%s, IN=%u",
+                 cfg->hp_jack == APP_HP_JACK_CTIA ? "CTIA" : "TRS/OMTP",
+                 (unsigned)cfg->in_source);
     } else {
+        app_config_set_module_ready(false);
         ESP_LOGW(TAG, "M144 STM32G030 (0x33) not responding (%s)", esp_err_to_name(mod_err));
     }
 
     const es8388_audio_config_t audio_cfg = {
         .i2c_bus = bus,
-        .codec_i2c_addr_8bit = ES8388_CODEC_DEFAULT_ADDR, /* 0x20 -> 7-bit 0x10 */
+        .codec_i2c_addr_8bit = ES8388_AUDIO_DEFAULT_ADDR_8BIT,
         .i2s_port = I2S_NUM_0,
         .pins = s_m144_cfg_b_pins,
-        .sample_rate_hz = sample_rate_hz,
-        .bit_depth = bit_depth,
+        .sample_rate_hz = cfg->sample_rate_hz,
+        .bit_depth = hw_bits,
         .dma_desc_num = 8,
         .dma_frame_num = 48,
-        .initial_volume_pct = volume_pct,
-        .adc_gain_db = 0.0f,
+        .initial_volume_pct = cfg->volume_pct,
+        .initial_in_gain_db = cfg->in_gain_db,
+        .initial_bypass = cfg->analog_bypass,
+        .out_mode = cfg->out_mode,
+        .in_ch = cfg->in_ch,
         .i2c_speed_hz = BOARD_AUDIO_I2C_HZ,
         .low_drive_strength = true,
     };
 
     esp_err_t err = es8388_audio_open(&audio_cfg);
     if (err != ESP_OK) {
-        ESP_LOGE(TAG, "ES8388 open failed (%s) — check M144 seating & DIP S1 = Config B",
+        ESP_LOGE(TAG, "ES8388 open failed (%s) - check M144 seating & DIP S1 = Config B",
                  esp_err_to_name(err));
         app_config_set_codec_ready(false);
         return err;
     }
 
-    if (analog_bypass) {
-        (void)es8388_audio_set_analog_bypass(true);
-    }
     app_config_set_codec_ready(true);
     return ESP_OK;
+}
+
+void board_apply_io_config(const app_audio_state_t *cfg)
+{
+    if (cfg == NULL) {
+        return;
+    }
+    apply_stm32_jack_mux(cfg);
+    if (app_config_is_codec_ready()) {
+        (void)es8388_audio_set_output_mode(cfg->out_mode);
+        (void)es8388_audio_set_input_channel(cfg->in_ch);
+        (void)es8388_audio_set_input_gain_db(cfg->in_gain_db);
+    }
+}
+
+void board_poll_hp_inserted(void)
+{
+    if (!app_config_is_module_ready()) {
+        return;
+    }
+    bool inserted = false;
+    if (audio_module_headphone_inserted(&inserted) == ESP_OK) {
+        app_config_set_hp_inserted(inserted);
+    }
 }
 
 lv_display_t *board_init_display(void)

@@ -28,7 +28,7 @@ extern "C" {
 #define CFG_TUD_ENDPOINT0_SIZE 64
 
 /*--------------------------------------------------------------------
- * Pure UAC 1.0 Device Class Configuration (all non-audio classes OFF)
+ * Dual UAC 1.0 / UAC 2.0 Device Class Configuration (non-audio classes OFF)
  *--------------------------------------------------------------------*/
 #define CFG_TUD_AUDIO  1
 #define CFG_TUD_CDC    0
@@ -44,7 +44,8 @@ extern "C" {
 #define CFG_TUD_AUDIO_ENABLE_FEEDBACK_EP         0
 #define CFG_TUD_AUDIO_ENABLE_INTERRUPT_EP        0
 #define CFG_TUD_AUDIO_EP_IN_FLOW_CONTROL         1
-#define CFG_TUD_AUDIO_CTRL_BUF_SZ                64
+/* 128 B holds UAC 2.0 4-subrange Clock Source RANGE responses (2 + 4 * 12 = 50 B) with margin. */
+#define CFG_TUD_AUDIO_CTRL_BUF_SZ                128
 #define CFG_TUD_AUDIO_FUNC_1_EP_IN_SZ_MAX        294
 #define CFG_TUD_AUDIO_FUNC_1_EP_OUT_SZ_MAX       294
 
